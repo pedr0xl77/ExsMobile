@@ -16,8 +16,8 @@ class Filme {
     return Filme(
       titulo: json['Title'] ?? '',
       ano: json['Year'] ?? '',
-      descricao: json['Describe'] ?? '',
+      descricao: json['Description'] ?? '',
       poster: json['Poster'] ?? '',
-    )
+    );
   }
 }
