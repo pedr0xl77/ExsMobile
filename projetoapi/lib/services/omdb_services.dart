@@ -1,35 +1,59 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import '../models/filme.dart';
 
 class OmdbService {
   final String apiKey = 'f27fd3b9';
 
-  Future<List<Filme>> buscarFilmes(String nomeFilme) async {
-    List<Filme> listaFilmes = [];
+  Future<Map<String, dynamic>> _fazerRequisicao(String urlOmdb) async {
+    final uri = kIsWeb
+        ? Uri.parse('https://allorigins.win{Uri.encodeComponent(urlOmdb)}')
+        : Uri.parse(urlOmdb);
 
-    // Use https para evitar bloqueios em dispositivos móveis atuais
-    final urlBusca = 'https://omdbapi.com';
-    final responseBusca = await http.get(Uri.parse(urlBusca));
+    final response = await http.get(uri);
 
-    if (responseBusca.statusCode == 200) {
-      final dadosBusca = json.decode(responseBusca.body);
-
-      if (dadosBusca['Search'] != null) {
-        for (var item in dadosBusca['Search']) {
-          final imdbID = item['imdbID'];
-
-          final urlDetalhes = 'https://omdbapi.com';
-          final responseDetalhes = await http.get(Uri.parse(urlDetalhes));
-
-          if (responseDetalhes.statusCode == 200) {
-            final dadosDetalhes = json.decode(responseDetalhes.body);
-            listaFilmes.add(Filme.fromJson(dadosDetalhes));
-          }
-        }
-      }
+    if (response.statusCode != 200) {
+      throw Exception('Erro de conexão (${response.statusCode})');
     }
 
-    return listaFilmes;
+    final body = json.decode(response.body);
+
+    if (kIsWeb) {
+      return json.decode(body['contents']);
+    }
+    return body;
+  }
+
+  Future<List<Filme>> buscarFilmes(String nomeFilme) async {
+    final termo = Uri.encodeComponent(nomeFilme.trim());
+    final urlBusca = 'https://omdbapi.com';
+
+    final dadosBusca = await _fazerRequisicao(urlBusca);
+
+    if (dadosBusca['Response'] == 'False') {
+      throw Exception(dadosBusca['Error'] ?? 'Filme não encontrado');
+    }
+
+    if (dadosBusca['Search'] != null) {
+      final List resultados = dadosBusca['Search'];
+
+      final requisicoes = resultados.map((item) async {
+        final id = item['imdbID'];
+        final urlDetalhes = 'https://omdbapi.com';
+
+        try {
+          final dadosDetalhes = await _fazerRequisicao(urlDetalhes);
+          return Filme.fromJson(dadosDetalhes);
+        } catch (_) {
+          return null;
+        }
+      });
+
+      final filmes = await Future.wait(requisicoes);
+      return filmes.whereType<Filme>().toList();
+    }
+
+    return [];
   }
 }

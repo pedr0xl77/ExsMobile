@@ -32,15 +32,34 @@ class _BuscaFilmesPageState extends State<BuscaFilmesPage> {
   List<Filme> _filmes = [];
   bool _carregando = false;
 
-  void _pesquisar() async {
-    if (_controller.text.isEmpty) return;
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
+  Future<void> _pesquisar() async {
+    if (_controller.text.trim().isEmpty) return;
+
+    FocusScope.of(context).unfocus(); // Fecha o teclado
     setState(() => _carregando = true);
-    final resultados = await _omdbService.buscarFilmes(_controller.text);
-    setState(() {
-      _filmes = resultados;
-      _carregando = false;
-    });
+
+    try {
+      final resultados = await _omdbService.buscarFilmes(_controller.text);
+      if (!mounted) return;
+      setState(() {
+        _filmes = resultados;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao buscar filmes: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _carregando = false);
+      }
+    }
   }
 
   @override
@@ -56,6 +75,7 @@ class _BuscaFilmesPageState extends State<BuscaFilmesPage> {
                 Expanded(
                   child: TextField(
                     controller: _controller,
+                    onSubmitted: (_) => _pesquisar(),
                     decoration: const InputDecoration(
                       labelText: 'Nome do filme (em inglês)',
                       border: OutlineInputBorder(),
@@ -64,7 +84,7 @@ class _BuscaFilmesPageState extends State<BuscaFilmesPage> {
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
-                  onPressed: _pesquisar,
+                  onPressed: _carregando ? null : _pesquisar,
                   child: const Text('Buscar'),
                 ),
               ],
@@ -72,6 +92,12 @@ class _BuscaFilmesPageState extends State<BuscaFilmesPage> {
             const SizedBox(height: 16),
             if (_carregando)
               const CircularProgressIndicator()
+            else if (_filmes.isEmpty)
+              const Expanded(
+                child: Center(
+                  child: Text('Nenhum filme encontrado. Faça uma busca!'),
+                ),
+              )
             else
               Expanded(
                 child: ListView.builder(
@@ -81,10 +107,19 @@ class _BuscaFilmesPageState extends State<BuscaFilmesPage> {
                     return Card(
                       child: ListTile(
                         leading: filme.poster != 'N/A' && filme.poster.isNotEmpty
-                            ? Image.network(filme.poster, width: 50, fit: BoxFit.cover)
+                            ? Image.network(
+                                filme.poster,
+                                width: 50,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
+                              )
                             : const Icon(Icons.movie),
                         title: Text('${filme.titulo} (${filme.ano})'),
-                        subtitle: Text('Diretor: ${filme.diretor}\n${filme.sinopse}', maxLines: 3, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(
+                          'Diretor: ${filme.diretor}\n${filme.sinopse}',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     );
                   },
